@@ -8,7 +8,7 @@ export async function GET(request) {
   }
 
   try {
-    const [trackResponse, artistResponse, itunesTrackResponse, itunesArtistResponse] = await Promise.allSettled([
+    const [trackResponse, artistResponse, itunesTrackResponse, itunesArtistResponse, deezerTrackResponse, deezerArtistResponse] = await Promise.allSettled([
       fetch(
         `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=sonora&limit=${limit}`,
         { headers: { Accept: "application/json" }, cache: "no-store" }
@@ -25,13 +25,23 @@ export async function GET(request) {
         `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=musicArtist&attribute=artistTerm&limit=${limit}`,
         { headers: { Accept: "application/json" }, cache: "no-store" }
       ),
+      fetch(
+        `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+        { headers: { Accept: "application/json" }, cache: "no-store" }
+      ),
+      fetch(
+        `https://api.deezer.com/search/artist?q=${encodeURIComponent(query)}&limit=${limit}`,
+        { headers: { Accept: "application/json" }, cache: "no-store" }
+      ),
     ]);
 
     const trackFailed = trackResponse.status === "rejected" || !trackResponse.value.ok;
     const artistFailed = artistResponse.status === "rejected" || !artistResponse.value.ok;
     const itunesTrackFailed = itunesTrackResponse.status === "rejected" || !itunesTrackResponse.value.ok;
     const itunesArtistFailed = itunesArtistResponse.status === "rejected" || !itunesArtistResponse.value.ok;
-    if (trackFailed && artistFailed && itunesTrackFailed && itunesArtistFailed) {
+    const deezerTrackFailed = deezerTrackResponse.status === "rejected" || !deezerTrackResponse.value.ok;
+    const deezerArtistFailed = deezerArtistResponse.status === "rejected" || !deezerArtistResponse.value.ok;
+    if (trackFailed && artistFailed && itunesTrackFailed && itunesArtistFailed && deezerTrackFailed && deezerArtistFailed) {
       throw new Error("Music search failed");
     }
 
@@ -78,6 +88,7 @@ export async function GET(request) {
           source: "itunes",
           streamUrl: track.previewUrl,
           fullQuery: `${track.trackName} ${track.artistName}`,
+          fullQuery: `${track.trackName} ${track.artistName}`,
           preview: true,
         }));
       results.push(...itunesResults);
@@ -96,6 +107,41 @@ export async function GET(request) {
           source: "itunes",
         }));
       artists.unshift(...itunesArtists);
+    }
+
+    if (!deezerTrackFailed) {
+      const deezerPayload = await deezerTrackResponse.value.json();
+      const deezerResults = (deezerPayload.data || [])
+        .filter((track) => track.preview)
+        .map((track) => ({
+          id: `deezer-${track.id}`,
+          title: track.title,
+          artist: track.artist?.name || "Unknown artist",
+          genre: track.album?.title || "Deezer",
+          duration: track.duration || 0,
+          artwork: track.album?.cover_medium || track.artist?.picture_medium || "",
+          liked: false,
+          source: "deezer",
+          streamUrl: track.preview,
+          fullQuery: `${track.title} ${track.artist?.name || ""}`,
+          preview: true,
+        }));
+      results.push(...deezerResults);
+    }
+
+    if (!deezerArtistFailed) {
+      const deezerArtistPayload = await deezerArtistResponse.value.json();
+      const deezerArtists = (deezerArtistPayload.data || [])
+        .filter((artist) => artist.id && artist.name)
+        .map((artist) => ({
+          id: String(artist.id),
+          name: artist.name,
+          handle: artist.name,
+          followers: artist.nb_fan || 0,
+          artwork: artist.picture_medium || "",
+          source: "deezer",
+        }));
+      artists.unshift(...deezerArtists);
     }
 
     const uniqueResults = results.filter((track, index, all) =>

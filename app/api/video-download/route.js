@@ -1,8 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { Readable } from "node:stream";
 import { Quality, Ytdl } from "@distube/ytdl-core";
+import { getFfmpegPath } from "../../../lib/ffmpeg";
 
 const yt = new Ytdl();
 
@@ -24,16 +23,6 @@ export async function GET(request) {
   }
 
   try {
-    const ffmpegPath = path.join(
-      process.cwd(),
-      "node_modules",
-      "ffmpeg-static",
-      process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"
-    );
-    if (!existsSync(ffmpegPath)) {
-      return Response.json({ error: "MP4 encoder unavailable" }, { status: 500 });
-    }
-
     const info = await yt.getInfo(`https://youtu.be/${id}`);
     const videoStream = yt.download(info, {
       quality: Quality.HighestVideo,
@@ -44,7 +33,7 @@ export async function GET(request) {
       filter: { hasAudio: true, hasVideo: false },
     });
 
-    const ffmpeg = spawn(ffmpegPath, [
+    const ffmpeg = spawn(getFfmpegPath(), [
       "-i", "pipe:0",
       "-i", "pipe:3",
       "-map", "0:v:0",

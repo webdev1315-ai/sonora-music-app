@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { Readable } from "node:stream";
+import { getFfmpegPath } from "../../../lib/ffmpeg";
 
 function validTrackId(id) {
   return /^[A-Za-z0-9_-]+$/.test(id) && id.length <= 100;
@@ -13,24 +12,17 @@ export async function GET(request) {
   const source = searchParams.get("source") || "audius";
   const previewUrl = searchParams.get("url");
 
-  if (source === "itunes") {
+  if (source === "itunes" || source === "deezer") {
     if (!previewUrl) return Response.json({ error: "Invalid preview URL" }, { status: 400 });
     try {
       const url = new URL(previewUrl);
-      if (url.hostname !== "audio-ssl.itunes.apple.com") {
+      const allowedHosts = ["audio-ssl.itunes.apple.com", "cdnt-preview.dzcdn.net"];
+      if (!allowedHosts.includes(url.hostname)) {
         return Response.json({ error: "Invalid preview URL" }, { status: 400 });
       }
       const upstream = await fetch(url, { redirect: "follow", cache: "no-store" });
       if (!upstream.ok || !upstream.body) throw new Error("Preview unavailable");
-      const ffmpegPath = path.join(
-        process.cwd(),
-        "node_modules",
-        "ffmpeg-static",
-        process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"
-      );
-      if (!existsSync(ffmpegPath)) throw new Error("Audio encoder unavailable");
-
-      const ffmpeg = spawn(ffmpegPath, [
+      const ffmpeg = spawn(getFfmpegPath(), [
         "-i", "pipe:0",
         "-vn",
         "-c:a", "libmp3lame",

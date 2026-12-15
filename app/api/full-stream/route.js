@@ -1,28 +1,13 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import path from "node:path";
+import { Readable } from "node:stream";
 import { Quality, Ytdl } from "@distube/ytdl-core";
+import { getFfmpegPath } from "../../../lib/ffmpeg";
 
 const yt = new Ytdl();
 const fullTrackCache = new Map();
 
-async function createFullTrack(query) {
-  const [video] = await yt.search(query, { limit: 1 });
-  if (!video) throw new Error("Full track unavailable");
-  const info = await yt.getInfo(video.url);
-  const source = yt.download(info, {
-    quality: Quality.HighestAudio,
-    filter: { hasAudio: true, hasVideo: false },
-  });
-  const ffmpegPath = path.join(
-    process.cwd(),
-    "node_modules",
-    "ffmpeg-static",
-    process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"
-  );
-  if (!existsSync(ffmpegPath)) throw new Error("Audio encoder unavailable");
-
-  const ffmpeg = spawn(ffmpegPath, [
+async function convertToMp3(source) {
+  const ffmpeg = spawn(getFfmpegPath(), [
     "-i", "pipe:0",
     "-vn",
     "-c:a", "libmp3lame",
@@ -40,14 +25,39 @@ async function createFullTrack(query) {
   return Buffer.concat(chunks);
 }
 
+async function createFullTrack(query) {
+  const [video] = await yt.search(query, { limit: 1 });
+  if (!video) throw new Error("Full track unavailable");
+  const info = await yt.getInfo(video.url);
+  const source = yt.download(info, {
+    quality: Quality.HighestAudio,
+    filter: { hasAudio: true, hasVideo: false },
+  });
+  return convertToMp3(source);
+}
+
+async function createPreviewTrack(previewUrl) {
+  const url = new URL(previewUrl);
+  const allowedHosts = ["audio-ssl.itunes.apple.com", "cdnt-preview.dzcdn.net"];
+  if (!allowedHosts.includes(url.hostname)) throw new Error("Invalid preview URL");
+  const upstream = await fetch(url, { redirect: "follow", cache: "no-store" });
+  if (!upstream.ok || !upstream.body) throw new Error("Preview unavailable");
+  return convertToMp3(Readable.fromWeb(upstream.body));
+}
+
 export async function GET(request) {
-  const query = new URL(request.url).searchParams.get("q")?.trim();
+  const { searchParams } = new URL(request.url);
+  const query = searchParams.get("q")?.trim();
+  const previewUrl = searchParams.get("url");
   if (!query) return Response.json({ error: "A search query is required" }, { status: 400 });
 
   try {
     let trackPromise = fullTrackCache.get(query);
     if (!trackPromise) {
-      trackPromise = createFullTrack(query);
+      trackPromise = createFullTrack(query).catch(async (fullTrackError) => {
+        if (!previewUrl) throw fullTrackError;
+        return createPreviewTrack(previewUrl);
+      });
       fullTrackCache.set(query, trackPromise);
       trackPromise.catch(() => fullTrackCache.delete(query));
     }

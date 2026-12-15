@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { Readable } from "node:stream";
+import { getFfmpegPath } from "../../../lib/ffmpeg";
 
 function validTrackId(id) {
   return /^[A-Za-z0-9_-]+$/.test(id) && id.length <= 100;
@@ -27,17 +26,7 @@ export async function GET(request) {
       }
       const upstream = await fetch(url, { redirect: "follow", cache: "no-store" });
       if (!upstream.ok || !upstream.body) throw new Error("Download unavailable");
-      const ffmpegPath = path.join(
-        process.cwd(),
-        "node_modules",
-        "ffmpeg-static",
-        process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"
-      );
-      if (!existsSync(ffmpegPath)) {
-        return Response.json({ error: "MP3 encoder unavailable" }, { status: 500 });
-      }
-
-      const ffmpeg = spawn(ffmpegPath, [
+      const ffmpeg = spawn(getFfmpegPath(), [
         "-i", "pipe:0",
         "-vn",
         "-c:a", "libmp3lame",

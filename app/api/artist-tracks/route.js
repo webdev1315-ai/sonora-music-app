@@ -11,6 +11,31 @@ export async function GET(request) {
   }
 
   try {
+    if (source === "deezer") {
+      const upstream = await fetch(
+        `https://api.deezer.com/artist/${encodeURIComponent(id)}/top?limit=50`,
+        { headers: { Accept: "application/json" }, cache: "no-store" }
+      );
+      if (!upstream.ok) throw new Error("Artist tracks unavailable");
+      const payload = await upstream.json();
+      const results = (payload.data || [])
+        .filter((track) => track.preview)
+        .map((track) => ({
+          id: `deezer-${track.id}`,
+          title: track.title,
+          artist: track.artist?.name || "Unknown artist",
+          genre: track.album?.title || "Deezer",
+          duration: track.duration || 0,
+          artwork: track.album?.cover_medium || track.artist?.picture_medium || "",
+          liked: false,
+          source: "deezer",
+          streamUrl: track.preview,
+          fullQuery: `${track.title} ${track.artist?.name || ""}`,
+          preview: true,
+        }));
+      return Response.json({ results });
+    }
+
     if (source === "itunes") {
       const upstream = await fetch(
         `https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&entity=song&limit=50`,
