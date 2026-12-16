@@ -1,8 +1,15 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "Sonora — Your Music",
-  description: "A premium online music player",
+  title: "Sonora Video",
+  description: "Discover and download openly licensed video.",
+};
+
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#09090b",
 };
 
 export default function RootLayout({ children }) {
